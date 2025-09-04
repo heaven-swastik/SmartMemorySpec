@@ -1,0 +1,1877 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Memory Glass - Future of Human Memory</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+<script type="module">
+    // Firebase imports (v10 modular)
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, addDoc, query, where, getDocs, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    // Firebase Config
+    const firebaseConfig = {
+      apiKey: "AIzaSyB_Sl9lP_fSLAjIT20bQB9sK8HrfwYtDU8",
+      authDomain: "smart-memory-spec.firebaseapp.com",
+      projectId: "smart-memory-spec",
+      storageBucket: "smart-memory-spec.firebasestorage.app",
+      messagingSenderId: "647934711246",
+      appId: "1:647934711246:web:63ceb2469d2b49a130079f",
+      measurementId: "G-0G2687TXL2"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    let currentUser = null;
+
+    // Auth functions
+    window.loginUser = async () => {
+      const provider = new GoogleAuthProvider();
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (err) {
+        console.error("Login failed:", err);
+        showNotification("Login failed. Please try again.", "error");
+      }
+    };
+
+    window.logoutUser = async () => {
+      await signOut(auth);
+      showNotification("Logged out successfully", "success");
+    };
+
+    // Auth state listener
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        currentUser = user;
+        updateAuthUI(true);
+        loadUserStats();
+        showSection('addFaceSection'); 
+      } else {
+        currentUser = null;
+        updateAuthUI(false);
+        hideAllUserSections();
+      }
+    });
+
+    function updateAuthUI(isLoggedIn) {
+      document.getElementById("loginBtn").style.display = isLoggedIn ? "none" : "inline-flex";
+      document.getElementById("logoutBtn").style.display = isLoggedIn ? "inline-flex" : "none";
+      document.getElementById("userDashboard").style.display = isLoggedIn ? "block" : "none";
+      
+      if (isLoggedIn) {
+        document.getElementById("userName").textContent = currentUser.displayName || "User";
+        document.getElementById("userEmail").textContent = currentUser.email;
+        document.getElementById("userAvatar").src = currentUser.photoURL || "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 24 24' fill='%2300FF85'%3E%3Cpath d='M12 2C13.1 2 14 2.9 14 4C14 5.1 13.1 6 12 6C10.9 6 10 5.1 10 4C10 2.9 10.9 2 12 2ZM21 9V7L15 1H5C3.89 1 3 1.89 3 3V21A2 2 0 0 0 5 23H19A2 2 0 0 0 21 21V9M19 9H14V4H17V7H19V9Z'/%3E%3C/svg%3E";
+      }
+    }
+
+    // Navigation functions
+    window.showSection = (sectionId) => {
+      hideAllUserSections();
+      const section = document.getElementById(sectionId);
+      if (section) {
+        section.style.display = "block";
+      }
+      if (sectionId === 'gallerySection') loadGallery();
+    };
+
+    function hideAllUserSections() {
+      const sections = ['addFaceSection', 'gallerySection', 'analyticsSection'];
+      sections.forEach(id => {
+        const element = document.getElementById(id);
+        if (element) element.style.display = "none";
+      });
+    }
+
+    window.scrollToSection = (sectionId) => {
+      const section = document.getElementById(sectionId);
+      if (section) {
+        section.scrollIntoView({ 
+          behavior: 'smooth',
+          block: 'start'
+        });
+      }
+    };
+
+    function toBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+      });
+    }
+
+    window.uploadFace = async () => {
+      const name = document.getElementById("personName").value.trim();
+      const relation = document.getElementById("relation").value.trim();
+      const note = document.getElementById("note").value.trim();
+      const file = document.getElementById("imageInput").files[0];
+
+      if (!file || !name) {
+        showNotification("Name and image are required!", "error");
+        return;
+      }
+
+      const uploadBtn = document.querySelector('.upload-btn');
+      uploadBtn.disabled = true;
+      uploadBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
+
+      try {
+        const base64 = await toBase64(file);
+        await addDoc(collection(db, "faces"), {
+          uid: currentUser.uid,
+          name,
+          relation,
+          note,
+          imageBase64: base64,
+          timestamp: Date.now(),
+          createdAt: new Date().toISOString()
+        });
+
+        document.getElementById("personName").value = "";
+        document.getElementById("relation").value = "";
+        document.getElementById("note").value = "";
+        document.getElementById("imageInput").value = "";
+
+        showSection('gallerySection');
+        showNotification("Memory stored successfully!", "success");
+        loadUserStats();
+      } catch (error) {
+        console.error("Upload failed:", error);
+        showNotification("Upload failed. Please try again.", "error");
+      } finally {
+        uploadBtn.disabled = false;
+        uploadBtn.innerHTML = '<i class="fas fa-upload"></i> Store Memory';
+      }
+    };
+
+// Load gallery
+// 🔹 Load Gallery
+    async function loadGallery() {
+      gallery.innerHTML = "<p>Loading...</p>";
+      
+      // Check for an authenticated user before querying
+      if (!currentUser) {
+        gallery.innerHTML = "<p>Please log in to view your memories.</p>";
+        return;
+      }
+      
+      try {
+        // Corrected query: Removed orderBy and kept only the 'where' clause
+        const q = query(collection(db, "faces"), where("uid", "==", currentUser.uid));
+        const snapshot = await getDocs(q);
+
+        gallery.innerHTML = "";
+        if (snapshot.empty) {
+          gallery.innerHTML = "<p>No faces uploaded yet.</p>";
+          return;
+        }
+
+        snapshot.forEach(doc => {
+          const data = doc.data();
+          const div = document.createElement("div");
+          div.classList.add("card");
+          div.innerHTML = `
+            <img src="${data.imageBase64}" alt="Face">
+            <h4>${data.name}</h4>
+            <p>${data.relation}</p>
+            <p>${data.note || ""}</p>
+          `;
+          gallery.appendChild(div);
+        });
+      } catch (error) {
+        console.error("Failed to load gallery:", error);
+        gallery.innerHTML = "<p>Error loading memories. Please try again.</p>";
+      }
+    }
+
+    async function loadUserStats() {
+      try {
+        const q = query(collection(db, "faces"), where("uid", "==", currentUser.uid));
+        const snapshot = await getDocs(q);
+        
+        const totalMemories = snapshot.size;
+        const relations = {};
+        let recentCount = 0;
+        const now = Date.now();
+        const weekAgo = now - (7 * 24 * 60 * 60 * 1000);
+        
+        snapshot.forEach(doc => {
+          const data = doc.data();
+          const relation = data.relation || "Unknown";
+          relations[relation] = (relations[relation] || 0) + 1;
+          if (data.timestamp > weekAgo) recentCount++;
+        });
+        
+        document.getElementById("totalMemories").textContent = totalMemories;
+        document.getElementById("recentMemories").textContent = recentCount;
+        document.getElementById("uniqueRelations").textContent = Object.keys(relations).length;
+      } catch (error) {
+        console.error("Failed to load stats:", error);
+      }
+    }
+
+    function showNotification(message, type = 'info') {
+      const notification = document.createElement('div');
+      notification.className = `notification ${type}`;
+      notification.innerHTML = `
+        <i class="fas fa-${type === 'success' ? 'check' : type === 'error' ? 'exclamation' : 'info'}-circle"></i>
+        ${message}
+      `;
+      
+      document.body.appendChild(notification);
+      
+      setTimeout(() => notification.classList.add('show'), 100);
+      setTimeout(() => {
+        notification.classList.remove('show');
+        setTimeout(() => notification.remove(), 300);
+      }, 3000);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      createParticles();
+      startLiveUpdates();
+      initializeScrollAnimations();
+      initializeMobileMenu();
+    });
+
+    function createParticles() {
+      const particleContainer = document.getElementById('particles');
+      if (!particleContainer) return;
+      
+      for (let i = 0; i < 80; i++) {
+        const particle = document.createElement('div');
+        particle.className = 'particle';
+        particle.style.left = Math.random() * 100 + '%';
+        particle.style.top = Math.random() * 100 + '%';
+        particle.style.animationDelay = Math.random() * 20 + 's';
+        particle.style.animationDuration = (Math.random() * 10 + 10) + 's';
+        particleContainer.appendChild(particle);
+      }
+    }
+
+    function startLiveUpdates() {
+      const updates = [
+        "Neural network synchronized - 99.7% accuracy achieved",
+        "Memory vault encrypted with quantum protocols",
+        "Real-time face recognition active across 47 locations",
+        "AI model updated - Enhanced contextual memory",
+        "Biometric authentication verified for secure access",
+        "Memory consolidation complete - 1,247 connections mapped"
+      ];
+      
+      const terminal = document.getElementById('liveTerminal');
+      if (!terminal) return;
+      
+      let index = 0;
+      
+      setInterval(() => {
+        const update = document.createElement('div');
+        update.className = 'terminal-line';
+        update.innerHTML = `<span class="terminal-prompt">[${new Date().toLocaleTimeString()}]</span> ${updates[index % updates.length]}`;
+        terminal.appendChild(update);
+        
+        if (terminal.children.length > 6) {
+          terminal.removeChild(terminal.firstChild);
+        }
+        
+        index++;
+      }, 4000);
+    }
+
+    function initializeScrollAnimations() {
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('animate-in');
+          }
+        });
+      }, { threshold: 0.1 });
+
+      document.querySelectorAll('.animate-on-scroll').forEach(el => {
+        observer.observe(el);
+      });
+    }
+
+    function initializeMobileMenu() {
+      const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+      const mobileMenu = document.getElementById('mobileMenu');
+      
+      if (mobileMenuBtn && mobileMenu) {
+        mobileMenuBtn.addEventListener('click', () => {
+          mobileMenu.classList.toggle('active');
+          mobileMenuBtn.querySelector('i').classList.toggle('fa-bars');
+          mobileMenuBtn.querySelector('i').classList.toggle('fa-times');
+        });
+      }
+    }
+
+    window.typeText = (element, text, speed = 100) => {
+      let i = 0;
+      element.innerHTML = '';
+      const timer = setInterval(() => {
+        if (i < text.length) {
+          element.innerHTML += text.charAt(i);
+          i++;
+        } else {
+          clearInterval(timer);
+        }
+      }, speed);
+    };
+  </script>
+
+  <style>
+    :root {
+      --primary-gradient: linear-gradient(135deg, #00FF85, #C6FF00);
+      --secondary-gradient: linear-gradient(135deg, #00E6FF, #0099CC);
+      --accent-gradient: linear-gradient(135deg, #FF6B35, #F7931E);
+      --dark-bg: #0A0A0A;
+      --darker-bg: #050505;
+      --card-bg: rgba(18, 18, 18, 0.95);
+      --border-color: rgba(0, 255, 133, 0.2);
+      --text-primary: #FFFFFF;
+      --text-secondary: #B0B0B0;
+      --text-accent: #00FF85;
+      --shadow-glow: 0 0 30px rgba(0, 255, 133, 0.3);
+      --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--dark-bg);
+      color: var(--text-primary);
+      overflow-x: hidden;
+      line-height: 1.6;
+    }
+
+    h1, h2, h3, h4, h5, h6 {
+      font-family: 'Orbitron', monospace;
+      line-height: 1.2;
+    }
+
+    /* Particles Background */
+    #particles {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .particle {
+      position: absolute;
+      width: 2px;
+      height: 2px;
+      background: var(--primary-gradient);
+      border-radius: 50%;
+      animation: float linear infinite;
+    }
+
+    @keyframes float {
+      0% { transform: translateY(100vh) rotate(0deg); opacity: 0; }
+      10% { opacity: 1; }
+      90% { opacity: 1; }
+      100% { transform: translateY(-100px) rotate(360deg); opacity: 0; }
+    }
+
+    /* Header Navigation */
+    .header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      background: rgba(10, 10, 10, 0.95);
+      backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--border-color);
+      z-index: 1000;
+      transition: var(--transition);
+    }
+
+    .nav-container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 0 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      height: 70px;
+    }
+
+    .logo {
+      font-family: 'Orbitron', monospace;
+      font-size: 1.5rem;
+      font-weight: 900;
+      background: var(--primary-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      text-decoration: none;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 2rem;
+      list-style: none;
+      align-items: center;
+    }
+
+    .nav-links a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      font-weight: 500;
+      transition: var(--transition);
+      position: relative;
+    }
+
+    .nav-links a:hover {
+      color: var(--text-accent);
+    }
+
+    .nav-links a::after {
+      content: '';
+      position: absolute;
+      bottom: -5px;
+      left: 0;
+      width: 0;
+      height: 2px;
+      background: var(--primary-gradient);
+      transition: var(--transition);
+    }
+
+    .nav-links a:hover::after {
+      width: 100%;
+    }
+
+    .auth-buttons {
+      display: flex;
+      gap: 1rem;
+      align-items: center;
+    }
+
+    .auth-button {
+      padding: 0.75rem 1.5rem;
+      border: 1px solid var(--border-color);
+      background: transparent;
+      color: var(--text-accent);
+      border-radius: 50px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: var(--transition);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      text-decoration: none;
+      font-family: 'Inter', sans-serif;
+    }
+
+    .auth-button:hover {
+      background: rgba(0, 255, 133, 0.1);
+      box-shadow: var(--shadow-glow);
+      transform: translateY(-2px);
+    }
+
+    .auth-button.primary {
+      background: var(--primary-gradient);
+      color: var(--darker-bg);
+      border-color: transparent;
+    }
+
+    .auth-button.primary:hover {
+      transform: translateY(-2px) scale(1.05);
+      box-shadow: 0 10px 30px rgba(0, 255, 133, 0.4);
+    }
+
+    /* Mobile Menu */
+    .mobile-menu-btn {
+      display: none;
+      background: transparent;
+      border: none;
+      color: var(--text-accent);
+      font-size: 1.5rem;
+      cursor: pointer;
+    }
+
+    .mobile-menu {
+      display: none;
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      background: rgba(10, 10, 10, 0.98);
+      backdrop-filter: blur(20px);
+      border-top: 1px solid var(--border-color);
+      padding: 2rem;
+    }
+
+    .mobile-menu.active {
+      display: block;
+    }
+
+    .mobile-nav-links {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    /* Hero Section */
+.hero {
+  position: relative;
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+  padding: 0 5%;
+  z-index: 1;
+  /* Background image with gradient overlay */
+  background-image: linear-gradient(to top, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0)), url("imagebg3.jpg");
+  background-attachment: fixed;
+  background-size: cover;
+  background-position: center;
+}
+
+
+    .hero::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+  
+      z-index: -1;
+    }
+
+    .hero-left {
+      text-align: left;
+      padding-top: 70px;
+    }
+
+    .hero-left h1 {
+      font-size: clamp(2rem, 5vw, 3.5rem);
+      font-weight: 900;
+      background: var(--primary-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      text-shadow: 0 0 30px rgba(198, 255, 0, 0.3);
+      margin-bottom: 1rem;
+      letter-spacing: -0.02em;
+    }
+
+    .tagline {
+      font-size: clamp(1rem, 2vw, 1.3rem);
+      color: var(--text-secondary);
+      margin-bottom: 2rem;
+      font-weight: 300;
+    }
+
+    .hero-center {
+      text-align: center;
+      position: relative;
+    }
+
+   
+    .hero-right {
+      text-align: right;
+    }
+
+    .hero-quote {
+      font-size: clamp(1.2rem, 3vw, 2rem);
+      color: var(--text-accent);
+      font-style: italic;
+      margin-bottom: 2rem;
+      text-shadow: 0 0 20px rgba(198, 255, 0, 0.2);
+      font-weight: 300;
+    }
+
+    .cta-button {
+      padding: 1rem 2rem;
+      background: var(--primary-gradient);
+      border: none;
+      border-radius: 50px;
+      color: var(--darker-bg);
+      font-weight: 700;
+      font-size: 1.1rem;
+      cursor: pointer;
+      transition: var(--transition);
+      position: relative;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      text-decoration: none;
+      font-family: 'Inter', sans-serif;
+    }
+
+    .cta-button:hover {
+      transform: translateY(-3px) scale(1.05);
+      box-shadow: 0 15px 35px rgba(0, 255, 133, 0.4);
+    }
+
+    .cta-button:active {
+      transform: translateY(-1px) scale(1.02);
+    }
+
+    /* Section Styling */
+    .section {
+      padding: clamp(4rem, 8vw, 8rem) 5%;
+      position: relative;
+      z-index: 1;
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+
+    .section-header {
+      text-align: center;
+      margin-bottom: 4rem;
+    }
+
+    .section-header h2 {
+      font-size: clamp(2rem, 4vw, 3rem);
+      background: var(--primary-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 1rem;
+    }
+
+    .section-header p {
+      font-size: 1.2rem;
+      color: var(--text-secondary);
+      max-width: 600px;
+      margin: 0 auto;
+      line-height: 1.7;
+    }
+
+    /* Features Section */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 2rem;
+      margin-top: 3rem;
+    }
+
+    .feature-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 2rem;
+      text-align: center;
+      transition: var(--transition);
+      position: relative;
+      overflow: hidden;
+      backdrop-filter: blur(10px);
+    }
+
+    .feature-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(0, 255, 133, 0.05), transparent);
+      transition: left 0.6s;
+    }
+
+    .feature-card:hover::before {
+      left: 100%;
+    }
+
+    .feature-card:hover {
+      transform: translateY(-10px);
+      box-shadow: var(--shadow-glow);
+      border-color: var(--text-accent);
+    }
+
+    .feature-icon {
+      font-size: 3rem;
+      background: var(--primary-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 1.5rem;
+      display: block;
+    }
+
+    .feature-card h3 {
+      color: var(--text-primary);
+      margin-bottom: 1rem;
+      font-size: 1.4rem;
+    }
+
+    .feature-card p {
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }
+
+    /* Statistics Section */
+    .stats-section {
+      background: linear-gradient(135deg, rgba(0, 255, 133, 0.03), rgba(198, 255, 0, 0.02));
+      border-top: 1px solid var(--border-color);
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 2rem;
+    }
+
+    .stat-item {
+      text-align: center;
+      padding: 2rem 1rem;
+    }
+
+    .stat-number {
+      font-size: 3rem;
+      font-weight: 900;
+      background: var(--primary-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      display: block;
+      margin-bottom: 0.5rem;
+      font-family: 'Orbitron', monospace;
+    }
+
+    .stat-label {
+      color: var(--text-secondary);
+      font-size: 1.1rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    /* How It Works Section */
+    .how-it-works {
+      background: var(--darker-bg);
+    }
+
+    .steps-container {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 2rem;
+      margin-top: 3rem;
+    }
+
+    .step-card {
+      text-align: center;
+      padding: 2rem;
+      position: relative;
+    }
+
+    .step-number {
+      width: 60px;
+      height: 60px;
+      background: var(--primary-gradient);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+      font-weight: 900;
+      color: var(--darker-bg);
+      margin: 0 auto 1.5rem;
+      font-family: 'Orbitron', monospace;
+    }
+
+    .step-card h3 {
+      color: var(--text-primary);
+      margin-bottom: 1rem;
+      font-size: 1.3rem;
+    }
+
+    .step-card p {
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }
+
+    /* User Dashboard */
+    #userDashboard {
+      display: none;
+    }
+
+    .dashboard-header {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 2rem;
+      margin-bottom: 2rem;
+      display: flex;
+      align-items: center;
+      gap: 2rem;
+    }
+
+    .user-avatar {
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      border: 2px solid var(--text-accent);
+    }
+
+    .user-info h3 {
+      color: var(--text-primary);
+      margin-bottom: 0.5rem;
+    }
+
+    .user-info p {
+      color: var(--text-secondary);
+      margin-bottom: 1rem;
+    }
+
+    .user-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+      margin-left: auto;
+    }
+
+    .user-stat {
+      text-align: center;
+      padding: 1rem;
+      background: rgba(0, 255, 133, 0.05);
+      border-radius: 10px;
+    }
+
+    .user-stat-number {
+      font-size: 2rem;
+      font-weight: 900;
+      color: var(--text-accent);
+      display: block;
+      margin-bottom: 0.25rem;
+    }
+
+    .user-stat-label {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .dashboard-nav {
+      display: flex;
+      gap: 1rem;
+      margin-bottom: 2rem;
+      flex-wrap: wrap;
+    }
+
+    .dashboard-nav button {
+      padding: 1rem 1.5rem;
+      background: transparent;
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      color: var(--text-secondary);
+      font-weight: 600;
+      cursor: pointer;
+      transition: var(--transition);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .dashboard-nav button:hover,
+    .dashboard-nav button.active {
+      background: var(--primary-gradient);
+      color: var(--darker-bg);
+      border-color: transparent;
+    }
+
+    /* Form Styling */
+    .form-container {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 2rem;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    .form-group {
+      margin-bottom: 1.5rem;
+    }
+
+    .form-group label {
+      display: block;
+      margin-bottom: 0.5rem;
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .form-group input,
+    .form-group textarea {
+      width: 100%;
+      padding: 1rem;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      color: var(--text-primary);
+      font-family: 'Inter', sans-serif;
+      font-size: 1rem;
+      transition: var(--transition);
+    }
+
+    .form-group input:focus,
+    .form-group textarea:focus {
+      outline: none;
+      border-color: var(--text-accent);
+      box-shadow: 0 0 0 3px rgba(0, 255, 133, 0.1);
+    }
+
+    .form-group input::placeholder,
+    .form-group textarea::placeholder {
+      color: var(--text-secondary);
+    }
+
+    .file-input-wrapper {
+      position: relative;
+      display: inline-block;
+      width: 100%;
+    }
+
+    .file-input {
+      position: absolute;
+      opacity: 0;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+
+    .file-input-label {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 2rem;
+      border: 2px dashed var(--border-color);
+      border-radius: 10px;
+      background: rgba(0, 255, 133, 0.02);
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: var(--transition);
+    }
+
+    .file-input-label:hover {
+      border-color: var(--text-accent);
+      background: rgba(0, 255, 133, 0.05);
+    }
+
+    .upload-btn {
+      width: 100%;
+      padding: 1rem 2rem;
+      background: var(--primary-gradient);
+      border: none;
+      border-radius: 10px;
+      color: var(--darker-bg);
+      font-weight: 700;
+      font-size: 1.1rem;
+      cursor: pointer;
+      transition: var(--transition);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+    }
+
+    .upload-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 25px rgba(0, 255, 133, 0.3);
+    }
+
+    .upload-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* Section Styling */
+#userSection {
+  padding: 3rem 2rem;
+  color: var(--text-primary);
+}
+
+#userSection h2 {
+  text-align: center;
+  font-size: 2rem;
+  margin-bottom: 2rem;
+  color: var(--text-accent);
+}
+
+/* User Controls */
+.user-controls {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.user-controls .cta-button {
+  padding: 0.8rem 1.5rem;
+  border: none;
+  border-radius: 10px;
+  background: var(--primary-gradient);
+  color: var(--darker-bg);
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.user-controls .cta-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 25px rgba(0, 255, 133, 0.3);
+}
+
+/* Form Container */
+.form-container {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 20px;
+  padding: 2rem;
+  max-width: 600px;
+  margin: 0 auto 3rem auto;
+}
+
+.form-title {
+  text-align: center;
+  color: var(--text-accent);
+  margin-bottom: 2rem;
+  font-size: 1.5rem;
+}
+
+.form-container input,
+.form-container textarea {
+  width: 100%;
+  padding: 1rem;
+  margin-bottom: 1.5rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-family: 'Inter', sans-serif;
+  transition: var(--transition);
+}
+
+.form-container input:focus,
+.form-container textarea:focus {
+  outline: none;
+  border-color: var(--text-accent);
+  box-shadow: 0 0 0 3px rgba(0, 255, 133, 0.1);
+}
+
+.form-container input::placeholder,
+.form-container textarea::placeholder {
+  color: var(--text-secondary);
+}
+
+/* File Input */
+#imageInput {
+  display: none;
+}
+
+.file-input-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 2rem;
+  border: 2px dashed var(--border-color);
+  border-radius: 10px;
+  background: rgba(0, 255, 133, 0.02);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.file-input-label:hover {
+  border-color: var(--text-accent);
+  background: rgba(0, 255, 133, 0.05);
+}
+
+/* Upload Button */
+.cta-button,
+.upload-btn {
+  width: 100%;
+  padding: 1rem 2rem;
+  background: var(--primary-gradient);
+  border: none;
+  border-radius: 10px;
+  color: var(--darker-bg);
+  font-weight: 700;
+  font-size: 1.1rem;
+  cursor: pointer;
+  transition: var(--transition);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.upload-btn:hover,
+.cta-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 25px rgba(0, 255, 133, 0.3);
+}
+
+.upload-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+
+/* 🔹 Gallery Grid */
+#gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1.5rem;
+  padding: 1rem;
+}
+
+/* 🔹 Card Base */
+.card {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 15px;
+  overflow: hidden;
+  transition: var(--transition);
+  position: relative;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+}
+
+.card:hover {
+  transform: translateY(-5px);
+  box-shadow: var(--shadow-glow);
+  border-color: var(--text-accent);
+}
+
+/* 🔹 Card Image */
+.card img {
+  width: 100%;
+  height: 220px;
+  object-fit: cover;
+  display: block;
+  transition: var(--transition);
+}
+
+.card:hover img {
+  transform: scale(1.05);
+}
+
+/* 🔹 Card Content */
+.card h4 {
+  color: var(--text-primary);
+  margin: 0.75rem 1rem 0.25rem;
+  font-size: 1.2rem;
+}
+
+.card p {
+  margin: 0.25rem 1rem;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+/* 🔹 Relation (highlighted) */
+.card p:nth-of-type(1) {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+/* 🔹 Optional Note */
+.card p:nth-of-type(2) {
+  font-style: italic;
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+
+    /* Live Updates Terminal */
+    .live-updates {
+      background: var(--darker-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 15px;
+      padding: 1.5rem;
+      margin: 2rem 0;
+      font-family: 'Courier New', monospace;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .live-updates::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--primary-gradient);
+      animation: progress 10s ease-in-out infinite;
+    }
+
+    @keyframes progress {
+      0%, 100% { transform: scaleX(0); }
+      50% { transform: scaleX(1); }
+    }
+
+    .live-updates h4 {
+      color: var(--text-accent);
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    #liveTerminal {
+      max-height: 150px;
+      overflow-y: hidden;
+    }
+
+    .terminal-line {
+      color: var(--text-secondary);
+      margin-bottom: 0.5rem;
+      opacity: 0;
+      animation: fadeInUp 0.5s ease forwards;
+      font-size: 0.9rem;
+    }
+
+    .terminal-prompt {
+      color: var(--text-accent);
+      font-weight: 600;
+    }
+
+    @keyframes fadeInUp {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Testimonials Section */
+    .testimonials {
+      background: linear-gradient(135deg, rgba(0, 255, 133, 0.02), rgba(198, 255, 0, 0.01));
+    }
+
+    .testimonials-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+      gap: 2rem;
+      margin-top: 3rem;
+    }
+
+    .testimonial-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 2rem;
+      position: relative;
+      transition: var(--transition);
+    }
+
+    .testimonial-card:hover {
+      transform: translateY(-5px);
+      box-shadow: var(--shadow-glow);
+    }
+
+    .testimonial-quote {
+      font-size: 1.1rem;
+      line-height: 1.6;
+      color: var(--text-secondary);
+      margin-bottom: 1.5rem;
+      font-style: italic;
+    }
+
+    .testimonial-author {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .author-avatar {
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      background: var(--primary-gradient);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--darker-bg);
+      font-weight: 900;
+    }
+
+    .author-info h5 {
+      color: var(--text-primary);
+      margin-bottom: 0.25rem;
+    }
+
+    .author-info p {
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+    }
+
+    /* Pricing Section */
+    .pricing {
+      background: var(--darker-bg);
+    }
+
+    .pricing-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 2rem;
+      margin-top: 3rem;
+    }
+
+    .pricing-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 2rem;
+      text-align: center;
+      position: relative;
+      transition: var(--transition);
+    }
+
+    .pricing-card.featured {
+      border-color: var(--text-accent);
+      transform: scale(1.05);
+    }
+
+    .pricing-card.featured::before {
+      content: 'Most Popular';
+      position: absolute;
+      top: -10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--primary-gradient);
+      color: var(--darker-bg);
+      padding: 0.5rem 1rem;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+
+    .pricing-card:hover {
+      transform: translateY(-10px) scale(1.02);
+      box-shadow: var(--shadow-glow);
+    }
+
+    .pricing-card.featured:hover {
+      transform: translateY(-10px) scale(1.07);
+    }
+
+    .pricing-header h3 {
+      color: var(--text-primary);
+      margin-bottom: 0.5rem;
+    }
+
+    .pricing-header p {
+      color: var(--text-secondary);
+      margin-bottom: 2rem;
+    }
+
+    .pricing-price {
+      font-size: 3rem;
+      font-weight: 900;
+      background: var(--primary-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 0.5rem;
+    }
+
+    .pricing-period {
+      color: var(--text-secondary);
+      margin-bottom: 2rem;
+    }
+
+    .pricing-features {
+      list-style: none;
+      margin-bottom: 2rem;
+      text-align: left;
+    }
+
+    .pricing-features li {
+      padding: 0.5rem 0;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .pricing-features li i {
+      color: var(--text-accent);
+    }
+
+    /* Notification System */
+    .notification {
+      position: fixed;
+      top: 100px;
+      right: 2rem;
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 1rem 1.5rem;
+      color: var(--text-primary);
+      z-index: 10000;
+      transform: translateX(400px);
+      transition: var(--transition);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      backdrop-filter: blur(10px);
+    }
+
+    .notification.show {
+      transform: translateX(0);
+    }
+
+    .notification.success {
+      border-left: 4px solid var(--text-accent);
+    }
+
+    .notification.error {
+      border-left: 4px solid #ff4444;
+    }
+
+    .notification i {
+      font-size: 1.2rem;
+    }
+
+    /* Loading and Empty States */
+    .loading,
+    .empty-state,
+    .error-state {
+      text-align: center;
+      padding: 3rem 2rem;
+      color: var(--text-secondary);
+    }
+
+    .empty-state {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+    }
+
+    .empty-state i {
+      font-size: 4rem;
+      color: var(--text-accent);
+      margin-bottom: 1rem;
+    }
+
+    .empty-state h3 {
+      color: var(--text-primary);
+      margin-bottom: 1rem;
+    }
+
+    .empty-state p {
+      margin-bottom: 2rem;
+    }
+
+    /* Animations */
+    .animate-on-scroll {
+      opacity: 0;
+      transform: translateY(30px);
+      transition: all 0.6s ease;
+    }
+
+    .animate-on-scroll.animate-in {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Responsive Design */
+    @media (max-width: 1200px) {
+      .nav-container {
+        padding: 0 1rem;
+      }
+      
+      .section {
+        padding: clamp(3rem, 6vw, 6rem) 3%;
+      }
+    }
+
+    @media (max-width: 768px) {
+      .nav-links {
+        display: none;
+      }
+      
+      .mobile-menu-btn {
+        display: block;
+      }
+      
+      .hero {
+        grid-template-columns: 1fr;
+        text-align: center;
+        gap: 3rem;
+        padding: 2rem 5%;
+        min-height: auto;
+        padding-top: 6rem;
+        padding-bottom: 4rem;
+      }
+      
+      .hero-left,
+      .hero-right {
+        text-align: center;
+      }
+      
+      .dashboard-header {
+        flex-direction: column;
+        text-align: center;
+      }
+      
+      .user-stats {
+        margin-left: 0;
+        width: 100%;
+      }
+      
+      .features-grid,
+      .steps-container,
+      .testimonials-grid,
+      .pricing-grid {
+        grid-template-columns: 1fr;
+      }
+      
+      .stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      
+      #gallery {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .section {
+        padding: 2rem 1rem;
+      }
+      
+      .nav-container {
+        padding: 0 1rem;
+      }
+      
+      .hero {
+        padding: 2rem 3%;
+      }
+      
+      .stats-grid {
+        grid-template-columns: 1fr;
+      }
+      
+      .dashboard-nav {
+        justify-content: center;
+      }
+      
+      .dashboard-nav button {
+        flex: 1;
+        min-width: 140px;
+      }
+    }
+
+    /* Dark mode enhancements */
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --shadow-glow: 0 0 40px rgba(0, 255, 133, 0.4);
+      }
+    }
+
+    /* Smooth scrolling */
+    html {
+      scroll-behavior: smooth;
+    }
+
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: var(--darker-bg);
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--primary-gradient);
+      border-radius: 4px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--secondary-gradient);
+    }
+  </style>
+</head>
+<body>
+  <div id="particles"></div>
+  
+  <!-- Header Navigation -->
+  <header class="header">
+    <nav class="nav-container">
+      <a href="#hero" class="logo">SMART MEMORY</a>
+      
+      <ul class="nav-links">
+        <li><a href="#hero">Home</a></li>
+        <li><a href="#about">About</a></li>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#how-it-works">How It Works</a></li>
+        <li><a href="#testimonials">Reviews</a></li>
+        <li><a href="#pricing">Pricing</a></li>
+      </ul>
+      
+      <div class="auth-buttons">
+        <button id="loginBtn" class="auth-button primary" onclick="loginUser()">
+          <i class="fab fa-google"></i> Sign in with Google
+        </button>
+        <button id="logoutBtn" class="auth-button" onclick="logoutUser()" style="display: none;">
+          <i class="fas fa-sign-out-alt"></i> Logout
+        </button>
+        <button class="mobile-menu-btn" id="mobileMenuBtn">
+          <i class="fas fa-bars"></i>
+        </button>
+      </div>
+      
+      <div class="mobile-menu" id="mobileMenu">
+        <div class="mobile-nav-links">
+          <a href="#hero">Home</a>
+          <a href="#about">About</a>
+          <a href="#features">Features</a>
+          <a href="#how-it-works">How It Works</a>
+          <a href="#testimonials">Reviews</a>
+          <a href="#pricing">Pricing</a>
+        </div>
+        <div class="auth-buttons">
+          <button class="auth-button primary" onclick="loginUser()">
+            <i class="fab fa-google"></i> Sign in
+          </button>
+        </div>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Hero Section -->
+  <section id="hero" class="hero">
+    <div class="hero-left">
+      <h1>SMART MEMORY GLASS</h1>
+      <p class="tagline">Future of Human Memory</p>
+      <button class="cta-button" onclick="scrollToSection('about')">
+        <i class="fas fa-play"></i> Watch Preview
+      </button>
+    </div>
+    
+    <div class="hero-center">
+      <div class="neural-pattern"></div>
+      <div class="product-mockup">
+        
+      </div>
+    </div>
+    
+    <div class="hero-right">
+      <div class="hero-quote">
+        "Never forget a face.<br>Never lose a moment."
+      </div>
+      <button class="cta-button" onclick="scrollToSection('features')">
+        <i class="fas fa-rocket"></i> Experience Now
+      </button>
+    </div>
+  </section>
+
+  <!-- Statistics Section -->
+  <section class="section stats-section animate-on-scroll">
+    <div class="stats-grid">
+      <div class="stat-item">
+        <span class="stat-number">99.7%</span>
+        <span class="stat-label">Recognition Accuracy</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-number">10M+</span>
+        <span class="stat-label">Faces Stored</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-number">50K+</span>
+        <span class="stat-label">Active Users</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-number">147</span>
+        <span class="stat-label">Countries</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- About Section -->
+  <section id="about" class="section animate-on-scroll">
+    <div class="section-header">
+      <h2>Revolutionary Memory Enhancement</h2>
+      <p>Our mission is simple – enhance human memory with compassionate AI. Experience the future where technology seamlessly integrates with human consciousness.</p>
+    </div>
+  </section>
+
+  <!-- Features Section -->
+  <section id="features" class="section animate-on-scroll">
+    <div class="section-header">
+      <h2>Revolutionary Features</h2>
+      <p>Discover the cutting-edge technology that makes Smart Memory Glass the future of human memory enhancement.</p>
+    </div>
+    
+    <div class="features-grid">
+      <div class="feature-card">
+        <i class="fas fa-brain feature-icon"></i>
+        <h3>Quantum Face Recognition</h3>
+        <p>Advanced AI algorithms that never forget a face, powered by quantum processing capabilities with 99.7% accuracy.</p>
+      </div>
+      <div class="feature-card">
+        <i class="fas fa-volume-off feature-icon"></i>
+        <h3>Stealth Audio Sync</h3>
+        <p>Invisible audio cues that help you recall names and relationships without anyone knowing you're getting assistance.</p>
+      </div>
+      <div class="feature-card">
+        <i class="fas fa-shield-alt feature-icon"></i>
+        <h3>Memory Vault Storage</h3>
+        <p>Secure cloud storage for all your memories with military-grade encryption and instant synchronization.</p>
+      </div>
+      <div class="feature-card">
+        <i class="fas fa-robot feature-icon"></i>
+        <h3>AI Smart Gallery</h3>
+        <p>Intelligent organization of your memories with contextual insights and relationship mapping powered by machine learning.</p>
+      </div>
+      <div class="feature-card">
+        <i class="fas fa-eye feature-icon"></i>
+        <h3>Real-time Analysis</h3>
+        <p>Instant facial recognition and context analysis in real-time, providing immediate memory assistance when you need it most.</p>
+      </div>
+      <div class="feature-card">
+        <i class="fas fa-mobile-alt feature-icon"></i>
+        <h3>Cross-Platform Sync</h3>
+        <p>Seamless integration across all your devices with instant cloud synchronization and offline capability.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- How It Works Section -->
+  <section id="how-it-works" class="section how-it-works animate-on-scroll">
+    <div class="section-header">
+      <h2>How It Works</h2>
+      <p>Experience the seamless integration of advanced AI technology with human memory in just three simple steps.</p>
+    </div>
+    
+    <div class="steps-container">
+      <div class="step-card">
+        <div class="step-number">1</div>
+        <h3>Capture & Store</h3>
+        <p>Simply look at someone while wearing Smart Memory Glass. Our advanced facial recognition instantly captures and securely stores their face in your personal memory vault.</p>
+      </div>
+      <div class="step-card">
+        <div class="step-number">2</div>
+        <h3>AI Processing</h3>
+        <p>Our quantum AI processes facial features, context, and relationship data to create a comprehensive memory profile with metadata and relationship mapping.</p>
+      </div>
+      <div class="step-card">
+        <div class="step-number">3</div>
+        <h3>Instant Recall</h3>
+        <p>When you see someone again, Smart Memory Glass instantly provides their name, relationship, and context through discreet audio cues only you can hear.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- User Dashboard (Hidden until login) -->
+  <section id="userDashboard" class="section">
+    <div class="dashboard-header">
+      <img id="userAvatar" class="user-avatar" src="" alt="User Avatar">
+      <div class="user-info">
+        <h3 id="userName">User Name</h3>
+        <p id="userEmail">user@example.com</p>
+        <div class="live-updates">
+          <h4><i class="fas fa-broadcast-tower"></i> Live Memory Updates</h4>
+          <div id="liveTerminal"></div>
+        </div>
+      </div>
+      
+      <div class="user-stats">
+        <div class="user-stat">
+          <span id="totalMemories" class="user-stat-number">0</span>
+          <span class="user-stat-label">Total Memories</span>
+        </div>
+        <div class="user-stat">
+          <span id="recentMemories" class="user-stat-number">0</span>
+          <span class="user-stat-label">This Week</span>
+        </div>
+        <div class="user-stat">
+          <span id="uniqueRelations" class="user-stat-number">0</span>
+          <span class="user-stat-label">Unique Relations</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="dashboard-nav">
+      <button onclick="showSection('addFaceSection')">
+        <i class="fas fa-plus"></i> Add New Memory
+      </button>
+      <button onclick="showSection('gallerySection')">
+        <i class="fas fa-images"></i> View Gallery
+      </button>
+
+    </div>
+    
+  <!-- User Section (Hidden until login) -->
+  <section id="userSection" class="section">
+    <h2>Your Memory Vault</h2>
+    
+
+
+    <!-- Add Face Section -->
+<div id="addFaceSection" style="display:none;">
+    <div class="form-container">
+        <h3 style="text-align: center; color: #C6FF00; margin-bottom: 2rem;">Store a New Memory</h3>
+        <input type="text" id="personName" placeholder="Person's Name">
+        <input type="text" id="relation" placeholder="Relationship (e.g., Colleague, Friend)">
+        <textarea id="note" placeholder="Additional Notes (Optional)" rows="3"></textarea>
+        <div class="file-input-wrapper">
+            <input type="file" id="imageInput" accept="image/*">
+            <label for="imageInput" class="custom-file-upload">
+                <i class="fas fa-camera"></i> Choose a Photo
+            </label>
+        </div>
+        <button class="cta-button upload-btn" onclick="uploadFace()">
+            <i class="fas fa-upload"></i> Store Memory
+        </button>
+    </div>
+</div>
+
+    <!-- Gallery Section -->
+    <div id="gallerySection">
+      <div id="gallery"></div>
+    </div>
+
+    <!-- Live Updates -->
+    <div class="live-updates">
+     
+      <div id="liveTerminal"></div>
+    </div>
+  </section>
+
+  <!-- Final CTA -->
+  <section class="section" style="text-align: center;">
+    <h2>Ready to upgrade your memory?</h2>
+    <button class="cta-button" onclick="loginUser()" style="font-size: 1.3rem; padding: 20px 40px; margin-top: 2rem;">
+      Join the Revolution
+    </button>
+  </section>
+
+  <!-- Footer -->
+  <footer style="text-align: center; padding: 40px; border-top: 1px solid rgba(0, 255, 133, 0.2);">
+
+    <p style="color: #C6FF00; font-style: italic;">Silicon Valley Innovation Hub</p>
+    <p style="color: #C6FF00; font-style: italic; margin-top: 10px;">"Changing lives through innovation."</p>
+  </footer>
+</body>
+</html>
